@@ -1,0 +1,19 @@
+# Python bytecode and cache directories
+__pycache__/
+*.py[cod]
+
+# Local Python environments
+.venv/
+venv/
+env/
+
+# Task data created by the CLI (may contain personal information)
+data/tasks.json
+
+# Test coverage output
+.coverage
+htmlcov/
+
+# Operating system metadata
+.DS_Store
+Thumbs.db

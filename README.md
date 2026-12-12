@@ -1,2 +1,57 @@
-# taskflow
-命令行任务管理工具。
+# TaskFlow
+
+TaskFlow 是一个本地命令行任务管理工具，支持添加任务、查看任务和按 ID 完成任务。需要 Python 3.11 或更高版本，只使用 Python 标准库。
+
+## 命令格式
+
+```text
+python taskflow.py [--data <数据文件>] <子命令> [参数]
+```
+
+省略 `--data` 时，任务保存到项目目录下的 `data/tasks.json`。数据文件不存在时按空任务列表处理；首次写入会自动创建父目录。可以用 `--data` 指定其他 JSON 文件。
+
+- `add <任务标题>`：添加任务，标题中的空格会保留。
+- `list`：列出所有任务并显示完成状态；没有任务时显示提示。
+- `done <任务ID>`：将指定任务标记为完成。不存在的 ID 和已完成任务会显示错误并返回非零退出码。
+
+每条任务包含 ID、标题、完成状态和带时区的 ISO 8601 创建时间。
+
+## macOS、Linux 与 WSL2
+
+在项目根目录运行：
+
+```sh
+python3 taskflow.py add "Prepare weekly plan"
+python3 taskflow.py list
+python3 taskflow.py done 1
+```
+
+标题带空格时用引号括起，例如 `"Prepare weekly plan"`。指定数据文件：
+
+```sh
+python3 taskflow.py --data ./scratch/tasks.json add "Review project notes"
+```
+
+## Windows
+
+在项目根目录的 PowerShell 或命令提示符运行：
+
+```powershell
+python taskflow.py add "Prepare weekly plan"
+python taskflow.py list
+python taskflow.py done 1
+```
+
+标题带空格时用双引号括起。指定数据文件：
+
+```powershell
+python taskflow.py --data .\scratch\tasks.json add "Review project notes"
+```
+
+## 运行测试
+
+测试使用独立临时目录，不读写默认的 `data/tasks.json`：
+
+```text
+python -m unittest discover -s tests
+```
