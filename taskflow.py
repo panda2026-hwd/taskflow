@@ -1,8 +1,11 @@
 """A small JSON-backed task manager CLI."""
 
 import argparse
+import csv
 import json
+import os
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,13 +34,60 @@ def load_tasks(path: Path) -> list[dict[str, Any]]:
 
 
 def save_tasks(path: Path, tasks: list[dict[str, Any]]) -> None:
+    temporary_path: Path | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", encoding="utf-8", newline="\n") as file:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", newline="\n", dir=path.parent,
+            prefix=f".{path.name}.", suffix=".tmp", delete=False,
+        ) as file:
+            temporary_path = Path(file.name)
             json.dump(tasks, file, ensure_ascii=False, indent=2)
             file.write("\n")
+        os.replace(temporary_path, path)
     except OSError as exc:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
         raise TaskDataError(f"无法写入任务数据 {path}: {exc}") from exc
+
+
+def import_csv(path: Path, csv_path: Path) -> int:
+    workspace = Path(__file__).resolve().parent
+    try:
+        resolved_csv = csv_path.resolve(strict=True)
+        resolved_csv.relative_to(workspace)
+    except (OSError, ValueError) as exc:
+        raise TaskDataError("CSV 文件必须是工作区内明确指定的现有文件") from exc
+
+    try:
+        with resolved_csv.open("r", encoding="utf-8-sig", newline="") as file:
+            reader = csv.DictReader(file)
+            if reader.fieldnames is None or not {"title", "completed"}.issubset(reader.fieldnames):
+                raise TaskDataError("CSV 必须包含 title 和 completed 列")
+            imported: list[dict[str, Any]] = []
+            for row_number, row in enumerate(reader, start=2):
+                title = (row.get("title") or "").strip()
+                completed_value = row.get("completed")
+                if not title:
+                    raise TaskDataError(f"CSV 第 {row_number} 行的 title 不能为空")
+                if completed_value not in ("true", "false"):
+                    raise TaskDataError(f"CSV 第 {row_number} 行的 completed 只能是 true 或 false")
+                imported.append({"title": title, "completed": completed_value == "true"})
+    except (OSError, UnicodeError, csv.Error) as exc:
+        raise TaskDataError(f"无法读取 CSV 文件 {resolved_csv}: {exc}") from exc
+
+    tasks = load_tasks(path)
+    next_id = max((task["id"] for task in tasks), default=0) + 1
+    now = datetime.now(timezone.utc).isoformat()
+    for offset, task in enumerate(imported):
+        tasks.append({
+            "id": next_id + offset,
+            **task,
+            "created_at": now,
+        })
+    if imported:
+        save_tasks(path, tasks)
+    return len(imported)
 
 
 def add_task(path: Path, title: str) -> int:
@@ -84,6 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("list", help="列出全部任务")
     done_parser = subparsers.add_parser("done", help="完成任务")
     done_parser.add_argument("task_id", type=int, help="任务 ID")
+    import_parser = subparsers.add_parser("import-csv", help="从 CSV 导入任务")
+    import_parser.add_argument("csv_path", type=Path, help="工作区内的 CSV 文件路径")
     return parser
 
 
@@ -95,6 +147,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"已添加任务 {task_id}: {args.title}")
         elif args.command == "list":
             list_tasks(args.data)
+        elif args.command == "import-csv":
+            count = import_csv(args.data, args.csv_path)
+            print(f"已导入 {count} 条任务。")
         else:
             error = complete_task(args.data, args.task_id)
             if error:

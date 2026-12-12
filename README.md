@@ -13,6 +13,7 @@ python taskflow.py [--data <数据文件>] <子命令> [参数]
 - `add <任务标题>`：添加任务，标题中的空格会保留。
 - `list`：列出所有任务并显示完成状态；没有任务时显示提示。
 - `done <任务ID>`：将指定任务标记为完成。不存在的 ID 和已完成任务会显示错误并返回非零退出码。
+- `import-csv <CSV文件>`：从工作区内明确指定的 CSV 导入任务。CSV 必须包含 `title` 和 `completed` 两列；标题会去掉首尾空格，完成状态只接受 `true` 或 `false`。整份文件验证通过后才会追加到现有任务。重复导入会再次追加，不做重复任务去重。
 
 每条任务包含 ID、标题、完成状态和带时区的 ISO 8601 创建时间。
 
@@ -24,6 +25,7 @@ python taskflow.py [--data <数据文件>] <子命令> [参数]
 python3 taskflow.py add "Prepare weekly plan"
 python3 taskflow.py list
 python3 taskflow.py done 1
+python3 taskflow.py import-csv samples/tasks.csv
 ```
 
 标题带空格时用引号括起，例如 `"Prepare weekly plan"`。指定数据文件：
@@ -40,6 +42,7 @@ python3 taskflow.py --data ./scratch/tasks.json add "Review project notes"
 python taskflow.py add "Prepare weekly plan"
 python taskflow.py list
 python taskflow.py done 1
+python taskflow.py import-csv samples\tasks.csv
 ```
 
 标题带空格时用双引号括起。指定数据文件：
