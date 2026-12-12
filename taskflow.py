@@ -21,7 +21,9 @@ def load_tasks(path: Path) -> list[dict[str, Any]]:
     try:
         with path.open("r", encoding="utf-8") as file:
             tasks = json.load(file)
-    except (OSError, json.JSONDecodeError) as exc:
+    except json.JSONDecodeError as exc:
+        raise TaskDataError(f"数据文件损坏：无法解析 JSON ({path})") from exc
+    except OSError as exc:
         raise TaskDataError(f"无法读取任务数据 {path}: {exc}") from exc
     if not isinstance(tasks, list):
         raise TaskDataError(f"任务数据格式无效：{path} 的顶层必须是数组")

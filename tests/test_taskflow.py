@@ -76,8 +76,24 @@ class TaskFlowTests(unittest.TestCase):
         self.data_file.write_text(original, encoding="utf-8")
         result = self.run_cli("add", "new task")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("无法读取任务数据", result.stderr)
+        self.assertIn("数据文件损坏", result.stderr)
         self.assertEqual(self.data_file.read_text(encoding="utf-8"), original)
+
+
+    def test_invalid_json_cli_exits_cleanly_without_traceback(self):
+        self.data_file.parent.mkdir(parents=True)
+        self.data_file.write_text("{broken json", encoding="utf-8")
+
+        result = self.run_cli("list")
+        output = result.stdout + result.stderr
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("数据文件损坏", output)
+        self.assertNotIn("Traceback", output)
+        self.assertNotEqual(
+            self.data_file.resolve(),
+            (PROJECT_ROOT / "data" / "tasks.json").resolve(),
+        )
 
 
 if __name__ == "__main__":
