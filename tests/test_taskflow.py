@@ -123,6 +123,17 @@ class TaskFlowTests(unittest.TestCase):
         self.assertEqual([task["title"] for task in tasks], ["repeat", "repeat"])
         self.assertEqual([task["id"] for task in tasks], [1, 2])
 
+    def test_import_csv_with_header_only_imports_no_tasks(self):
+        self.run_cli("add", "existing")
+        original = self.data_file.read_text(encoding="utf-8")
+        csv_path = self.write_csv("title,completed\n")
+
+        result = self.run_cli("import-csv", str(csv_path))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("0", result.stdout)
+        self.assertEqual(self.data_file.read_text(encoding="utf-8"), original)
+
     def test_invalid_csv_does_not_partially_write(self):
         self.run_cli("add", "existing")
         original = self.data_file.read_text(encoding="utf-8")
