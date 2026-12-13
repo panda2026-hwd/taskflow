@@ -20,7 +20,7 @@
   {
     "id": 4,
     "title": "整理会议纪要",
-    "completed": false,
+    "completed": true,
     "created_at": "2026-12-12T08:55:16.988397+00:00"
   },
   {
@@ -32,7 +32,7 @@
   {
     "id": 6,
     "title": "准备周报",
-    "completed": false,
+    "completed": true,
     "created_at": "2026-12-12T08:55:16.988397+00:00"
   }
 ]

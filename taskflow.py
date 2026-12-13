@@ -103,14 +103,77 @@ def add_task(path: Path, title: str) -> int:
     return task_id
 
 
-def list_tasks(path: Path) -> None:
+def list_tasks(path: Path, status_filter: str = "all") -> None:
     tasks = load_tasks(path)
+    if status_filter == "open":
+        tasks = [task for task in tasks if not task["completed"]]
+    elif status_filter == "done":
+        tasks = [task for task in tasks if task["completed"]]
     if not tasks:
         print("暂无任务。")
         return
     for task in tasks:
         status = "已完成" if task["completed"] else "未完成"
         print(f"[{status}] {task['id']}: {task['title']}")
+
+
+def calculate_stats(tasks: list[dict[str, Any]]) -> dict[str, int | float]:
+    total = len(tasks)
+    completed = sum(1 for task in tasks if task["completed"])
+    incomplete = total - completed
+    completion_rate = (completed / total * 100) if total else 0
+    return {
+        "total": total,
+        "completed": completed,
+        "incomplete": incomplete,
+        "completion_rate": completion_rate,
+    }
+
+
+def show_stats(path: Path) -> None:
+    stats = calculate_stats(load_tasks(path))
+    rate = "0%" if stats["total"] == 0 else f"{stats['completion_rate']:.2f}%"
+    print(f"总数：{stats['total']}")
+    print(f"已完成：{stats['completed']}")
+    print(f"未完成：{stats['incomplete']}")
+    print(f"完成率：{rate}")
+
+
+def build_report(tasks: list[dict[str, Any]], generated_at: datetime) -> str:
+    stats = calculate_stats(tasks)
+    rate = "0%" if stats["total"] == 0 else f"{stats['completion_rate']:.2f}%"
+    lines = [
+        "# TaskFlow 任务报告",
+        "",
+        f"生成时间：{generated_at.astimezone(timezone.utc).isoformat()}",
+        "",
+        "## 统计摘要",
+        "",
+        f"- 总数：{stats['total']}",
+        f"- 已完成：{stats['completed']}",
+        f"- 未完成：{stats['incomplete']}",
+        f"- 完成率：{rate}",
+        "",
+        "## 未完成任务",
+        "",
+    ]
+    open_tasks = [task for task in tasks if not task["completed"]]
+    lines.extend([f"- {task['id']}: {task['title']}" for task in open_tasks] or ["- 无"])
+    lines.extend(["", "## 已完成任务", ""])
+    done_tasks = [task for task in tasks if task["completed"]]
+    lines.extend([f"- {task['id']}: {task['title']}" for task in done_tasks] or ["- 无"])
+    return "\n".join(lines) + "\n"
+
+
+def write_report(data_path: Path, output_path: Path) -> None:
+    tasks = load_tasks(data_path)
+    report = build_report(tasks, datetime.now(timezone.utc))
+    if not output_path.parent.exists():
+        raise TaskDataError(f"报告目录不存在：{output_path.parent}")
+    try:
+        output_path.write_text(report, encoding="utf-8", newline="\n")
+    except OSError as exc:
+        raise TaskDataError(f"无法写入报告 {output_path}: {exc}") from exc
 
 
 def complete_task(path: Path, task_id: int) -> str | None:
@@ -131,7 +194,14 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     add_parser = subparsers.add_parser("add", help="添加任务")
     add_parser.add_argument("title", help="任务标题")
-    subparsers.add_parser("list", help="列出全部任务")
+    list_parser = subparsers.add_parser("list", help="列出任务")
+    list_parser.add_argument(
+        "--status", choices=("all", "open", "done"), default="all",
+        help="按状态筛选：all（全部，默认）、open（未完成）、done（已完成）",
+    )
+    subparsers.add_parser("stats", help="显示任务统计")
+    report_parser = subparsers.add_parser("report", help="导出 Markdown 任务报告")
+    report_parser.add_argument("--output", type=Path, required=True, help="Markdown 报告输出路径")
     done_parser = subparsers.add_parser("done", help="完成任务")
     done_parser.add_argument("task_id", type=int, help="任务 ID")
     import_parser = subparsers.add_parser("import-csv", help="从 CSV 导入任务")
@@ -146,7 +216,12 @@ def main(argv: list[str] | None = None) -> int:
             task_id = add_task(args.data, args.title)
             print(f"已添加任务 {task_id}: {args.title}")
         elif args.command == "list":
-            list_tasks(args.data)
+            list_tasks(args.data, args.status)
+        elif args.command == "stats":
+            show_stats(args.data)
+        elif args.command == "report":
+            write_report(args.data, args.output)
+            print(f"已导出报告：{args.output}")
         elif args.command == "import-csv":
             count = import_csv(args.data, args.csv_path)
             print(f"已导入 {count} 条任务。")
