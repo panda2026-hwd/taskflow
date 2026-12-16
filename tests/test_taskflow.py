@@ -101,6 +101,27 @@ class TaskFlowTests(unittest.TestCase):
         self.assertIn("报告目录不存在", result.stderr)
         self.assertFalse(output_path.parent.exists())
 
+    def test_report_rejects_output_that_matches_data_file(self):
+        self.run_cli("add", "preserve task data")
+        original = self.data_file.read_text(encoding="utf-8")
+
+        result = self.run_cli("report", "--output", str(self.data_file))
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("不能与任务数据文件相同", result.stderr)
+        self.assertEqual(self.data_file.read_text(encoding="utf-8"), original)
+
+    def test_malformed_task_record_is_reported_without_traceback(self):
+        self.data_file.parent.mkdir(parents=True)
+        self.data_file.write_text('[{"id":1,"title":"incomplete"}]', encoding="utf-8")
+
+        result = self.run_cli("stats")
+        output = result.stdout + result.stderr
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("数据文件格式错误", output)
+        self.assertNotIn("Traceback", output)
+
     def test_add_preserves_title_and_increments_ids(self):
         first = self.run_cli("add", "a title with spaces")
         second = self.run_cli("add", "  repeated   spaces  ")

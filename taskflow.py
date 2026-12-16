@@ -30,6 +30,15 @@ def load_tasks(path: Path) -> list[dict[str, Any]]:
         raise TaskDataError(f"无法读取任务数据 {path}: {exc}") from exc
     if not isinstance(tasks, list):
         raise TaskDataError(f"任务数据格式无效：{path} 的顶层必须是数组")
+    for index, task in enumerate(tasks):
+        if not isinstance(task, dict):
+            raise TaskDataError(f"数据文件格式错误：第 {index + 1} 条任务应为对象")
+        if not isinstance(task.get("id"), int) or isinstance(task.get("id"), bool):
+            raise TaskDataError(f"数据文件格式错误：第 {index + 1} 条任务的 id 无效")
+        if not isinstance(task.get("title"), str):
+            raise TaskDataError(f"数据文件格式错误：第 {index + 1} 条任务的 title 无效")
+        if not isinstance(task.get("completed"), bool):
+            raise TaskDataError(f"数据文件格式错误：第 {index + 1} 条任务的 completed 无效")
     return tasks
 
 
@@ -166,6 +175,8 @@ def build_report(tasks: list[dict[str, Any]], generated_at: datetime) -> str:
 
 
 def write_report(data_path: Path, output_path: Path) -> None:
+    if data_path.resolve() == output_path.resolve():
+        raise TaskDataError("报告输出路径不能与任务数据文件相同")
     tasks = load_tasks(data_path)
     report = build_report(tasks, datetime.now(timezone.utc))
     if not output_path.parent.exists():
