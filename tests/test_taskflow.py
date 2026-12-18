@@ -4,9 +4,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, datetime, timezone
 from pathlib import Path
 
-from taskflow import calculate_stats
+from taskflow import TaskDataError, add_task, build_report, calculate_stats, load_tasks, show_stats
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +52,7 @@ class TaskFlowTests(unittest.TestCase):
             "completed": 2,
             "incomplete": 2,
             "completion_rate": 50.0,
+            "overdue": 0,
         })
 
     def test_calculate_stats_for_empty_tasks(self):
@@ -59,7 +61,132 @@ class TaskFlowTests(unittest.TestCase):
             "completed": 0,
             "incomplete": 0,
             "completion_rate": 0,
+            "overdue": 0,
         })
+
+    def test_overdue_boundary_and_report_summary_match_detail(self):
+        today = date(2026, 6, 15)
+        tasks = [
+            {"id": 1, "title": "yesterday open", "completed": False, "priority": "high", "due": "2026-06-14"},
+            {"id": 2, "title": "today open", "completed": False, "priority": "normal", "due": "2026-06-15"},
+            {"id": 3, "title": "yesterday done", "completed": True, "priority": "low", "due": "2026-06-14"},
+            {"id": 4, "title": "no due", "completed": False, "priority": "normal", "due": None},
+        ]
+        stats = calculate_stats(tasks, today)
+        report = build_report(tasks, datetime(2026, 6, 15, tzinfo=timezone.utc), today)
+        self.assertEqual(stats["overdue"], 1)
+        self.assertIn("- 逾期未完成：1", report)
+        self.assertEqual(report.count("[OVERDUE]"), stats["overdue"])
+        self.assertIn("1: yesterday open (priority: high, due: 2026-06-14) [OVERDUE]", report)
+        self.assertIn("2: today open (priority: normal, due: 2026-06-15)", report)
+        self.assertIn("3: yesterday done (priority: low, due: 2026-06-14)", report)
+        self.assertNotIn("yesterday done (priority: low, due: 2026-06-14) [OVERDUE]", report)
+        self.assertIn("4: no due (priority: normal, due: 无)", report)
+
+    def test_stats_command_reports_overdue_count(self):
+        self.data_file.parent.mkdir(parents=True)
+        self.data_file.write_text(json.dumps([
+            {"id": 1, "title": "past", "completed": False, "due": "2026-06-14"},
+            {"id": 2, "title": "today", "completed": False, "due": "2026-06-15"},
+        ]), encoding="utf-8")
+        # Inject the fixed date into the business function; CLI uses today's real date.
+        from io import StringIO
+        from contextlib import redirect_stdout
+        output = StringIO()
+        with redirect_stdout(output):
+            show_stats(self.data_file, date(2026, 6, 15))
+        self.assertIn("逾期未完成：1", output.getvalue())
+
+    def test_legacy_task_defaults_are_added_in_memory_without_changing_file(self):
+        self.data_file.parent.mkdir(parents=True)
+        original = b'[{"id":1,"title":"legacy","completed":false}]\n'
+        self.data_file.write_bytes(original)
+
+        tasks = load_tasks(self.data_file)
+
+        self.assertEqual(tasks[0]["priority"], "normal")
+        self.assertIsNone(tasks[0]["due"])
+        self.assertEqual(self.data_file.read_bytes(), original)
+
+    def test_load_tasks_rejects_invalid_priority_and_due(self):
+        invalid_records = (
+            {"priority": "urgent"},
+            {"priority": None},
+            {"due": "2025-02-30"},
+            {"due": "2025-2-03"},
+            {"due": 20250101},
+        )
+        for invalid in invalid_records:
+            with self.subTest(invalid=invalid):
+                self.data_file.parent.mkdir(parents=True, exist_ok=True)
+                record = {"id": 1, "title": "task", "completed": False, **invalid}
+                self.data_file.write_text(json.dumps([record]), encoding="utf-8")
+                with self.assertRaisesRegex(TaskDataError, "priority 无效" if "priority" in invalid else "due 无效"):
+                    load_tasks(self.data_file)
+
+    def test_new_task_has_priority_and_due_in_memory_and_json(self):
+        add_task(self.data_file, "new task")
+        task = load_tasks(self.data_file)[0]
+        self.assertEqual(task["priority"], "normal")
+        self.assertIsNone(task["due"])
+
+    def test_add_accepts_priority_and_due_and_defaults(self):
+        default = self.run_cli("add", "default task")
+        high = self.run_cli("add", "high task", "--priority", "high", "--due", "2027-01-02")
+        low = self.run_cli("add", "low task", "--priority", "low")
+        normal = self.run_cli("add", "normal task", "--priority", "normal")
+        self.assertTrue(all(result.returncode == 0 for result in (default, high, low, normal)))
+        tasks = json.loads(self.data_file.read_text(encoding="utf-8"))
+        self.assertEqual([(t["priority"], t["due"]) for t in tasks], [
+            ("normal", None), ("high", "2027-01-02"), ("low", None), ("normal", None),
+        ])
+
+    def test_add_rejects_invalid_priority_and_due(self):
+        invalid_priority = self.run_cli("add", "bad", "--priority", "urgent")
+        invalid_due = self.run_cli("add", "bad", "--due", "2025-02-30")
+        self.assertNotEqual(invalid_priority.returncode, 0)
+        self.assertIn("invalid choice", invalid_priority.stderr)
+        self.assertNotEqual(invalid_due.returncode, 0)
+        self.assertIn("有效的 YYYY-MM-DD", invalid_due.stderr)
+        self.assertFalse(self.data_file.exists())
+
+    def test_list_orders_by_status_priority_due_then_id(self):
+        records = [
+            ("done-high", True, "high", "2026-01-01"),
+            ("open-low", False, "low", "2025-01-01"),
+            ("open-high-late", False, "high", "2026-02-01"),
+            ("open-high-none", False, "high", None),
+            ("open-high-early-id2", False, "high", "2026-01-01"),
+            ("open-high-early-id1", False, "high", "2026-01-01"),
+            ("open-normal", False, "normal", None),
+            ("done-low", True, "low", None),
+        ]
+        self.data_file.parent.mkdir(parents=True)
+        self.data_file.write_text(json.dumps([
+            {"id": i, "title": title, "completed": completed, "priority": priority,
+             "due": due, "created_at": "2026-01-01T00:00:00+00:00"}
+            for i, (title, completed, priority, due) in enumerate(records, 1)
+        ]), encoding="utf-8")
+
+        result = self.run_cli("list")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        titles = [line.split(": ", 1)[1].split(" (priority:", 1)[0] for line in result.stdout.splitlines()]
+        self.assertEqual(titles, [
+            "open-high-early-id2", "open-high-early-id1", "open-high-late", "open-high-none",
+            "open-normal", "open-low", "done-high", "done-low",
+        ])
+        self.assertIn("due: 无", result.stdout)
+
+    def test_read_only_cli_commands_preserve_legacy_json_bytes(self):
+        self.data_file.parent.mkdir(parents=True)
+        original = b'[{"id":1,"title":"legacy","completed":false}]\n'
+        self.data_file.write_bytes(original)
+        for command in (("list",), ("stats",)):
+            with self.subTest(command=command):
+                result = self.run_cli(*command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.data_file.read_bytes(), original)
 
     def test_stats_command_for_empty_data_displays_zero_percent(self):
         result = self.run_cli("stats")

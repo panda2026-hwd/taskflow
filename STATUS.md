@@ -1,9 +1,11 @@
-# TaskFlow 2.0 状态
+# TaskFlow 3.0 状态
 
-- **当前阶段：** 总体验收完成。
-- **已完成：** 阶段一筛选、阶段二统计、阶段三报告及四阶段验收；README 报告示例已改为输出到已存在的项目根目录，避免依赖不存在的 `scratch` 目录。
-- **尚未完成：** 无计划内功能或验收项；未清理既有工作区内容。
-- **最近一次验证：** `py -m unittest discover -s tests -v`：19 项通过。临时目录端到端执行 `add`、`done 2`、`list --status all|open|done`、`stats`、`report --output`：全部退出码 0；打开报告确认总数 2、完成 1、未完成 1、完成率 50.00%，任务分组正确。用临时 1.0 格式 JSON 执行 `list --status all` 和 `stats`：退出码均为 0，旧任务正常读取。README 的 `import-csv samples/tasks.csv` 示例用临时 `--data` 验证通过（3 条导入）。`git diff --check` 通过。
-- **修改文件：** `taskflow.py`、`tests/test_taskflow.py`、`README.md`、`PLAN.md`、`STATUS.md`。
-- **已知限制/工作区事项：** 原有 `tests/tasks.json` 有两条完成状态改动，`report/report.md` 是未跟踪文件；本轮未修改或清理这两项。Git 对 `PLAN.md`、`README.md`、`tests/tasks.json` 显示 LF/CRLF 转换提示。PowerShell 捕获 CLI 中文输出显示为乱码，但报告文件 UTF-8 内容已直接打开核对，自动测试亦通过。
-- **下一步：** 无；当前 Goal 的功能、测试、示例、兼容性及报告验收证据已齐备。
+- **当前状态：阶段三完成，3.0 计划内实现完成。**
+- **阶段一：** 新建/导入任务含默认 priority/due；旧字段缺失时内存补齐；非法值明确报错；纯读取不改写 JSON。
+- **阶段二：** add 接受优先级和可选截止日期；list 展示字段、无日期显示“无”，并按状态、优先级、日期、任务 ID 顺序排序。
+- **阶段三：** stats 显示逾期未完成数；report 每条任务展示 priority/due，并只标记逾期未完成任务；stats/report 共用 `is_overdue` 判断，业务函数支持注入参考日期。
+- **测试：** 使用固定参考日 `2026-06-15` 验证 6 月 14 日未完成任务逾期、6 月 15 日未完成任务不逾期、已完成过期任务不逾期；验证摘要逾期数与报告标记数相同。
+- **修改文件：** `taskflow.py`、`tests/test_taskflow.py`、`README.md`、`STATUS.md`。此前已有的 `PLAN.md` 工作区修改保留。
+- **实际验证命令：** `py -m unittest tests.test_taskflow -v`：30 项通过；`py -m unittest discover -s tests -v`：30 项通过；`git diff --check`：通过。
+- **真实升级演练：** 临时旧格式 JSON 执行 `list`、`add new priority task --priority high --due 2026-12-31`、`stats`、`report --output <临时报告路径>`，每条命令退出码均为 0；报告内容已核对，临时数据和报告已清理。PowerShell 捕获的中文 CLI 文本显示乱码，UTF-8 报告文件内容正常。
+- **下一步：** TaskFlow 3.0 计划内实现与验收完成。

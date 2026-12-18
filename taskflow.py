@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,16 @@ DEFAULT_DATA = Path("data/tasks.json")
 
 class TaskDataError(Exception):
     """Raised when task data cannot safely be read or written."""
+
+
+def parse_due_date(value: str) -> str:
+    try:
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("截止日期必须是有效的 YYYY-MM-DD 日期") from exc
+    return value
 
 
 def load_tasks(path: Path) -> list[dict[str, Any]]:
@@ -39,6 +49,18 @@ def load_tasks(path: Path) -> list[dict[str, Any]]:
             raise TaskDataError(f"数据文件格式错误：第 {index + 1} 条任务的 title 无效")
         if not isinstance(task.get("completed"), bool):
             raise TaskDataError(f"数据文件格式错误：第 {index + 1} 条任务的 completed 无效")
+        priority = task.get("priority", "normal")
+        if priority not in ("low", "normal", "high"):
+            raise TaskDataError(f"数据文件格式错误：第 {index + 1} 条任务的 priority 无效")
+        due = task.get("due")
+        if due is not None:
+            try:
+                if not isinstance(due, str) or date.fromisoformat(due).isoformat() != due:
+                    raise ValueError
+            except ValueError as exc:
+                raise TaskDataError(f"数据文件格式错误：第 {index + 1} 条任务的 due 无效") from exc
+        task.setdefault("priority", "normal")
+        task.setdefault("due", None)
     return tasks
 
 
@@ -93,13 +115,15 @@ def import_csv(path: Path, csv_path: Path) -> int:
             "id": next_id + offset,
             **task,
             "created_at": now,
+            "priority": "normal",
+            "due": None,
         })
     if imported:
         save_tasks(path, tasks)
     return len(imported)
 
 
-def add_task(path: Path, title: str) -> int:
+def add_task(path: Path, title: str, priority: str = "normal", due: str | None = None) -> int:
     tasks = load_tasks(path)
     task_id = max((task["id"] for task in tasks), default=0) + 1
     tasks.append({
@@ -107,6 +131,8 @@ def add_task(path: Path, title: str) -> int:
         "title": title,
         "completed": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "priority": priority,
+        "due": due,
     })
     save_tasks(path, tasks)
     return task_id
@@ -118,15 +144,30 @@ def list_tasks(path: Path, status_filter: str = "all") -> None:
         tasks = [task for task in tasks if not task["completed"]]
     elif status_filter == "done":
         tasks = [task for task in tasks if task["completed"]]
+    priority_order = {"high": 0, "normal": 1, "low": 2}
+    tasks.sort(key=lambda task: (
+        task["completed"],
+        priority_order[task["priority"]],
+        task["due"] is None,
+        task["due"] or "",
+        task["id"],
+    ))
     if not tasks:
         print("暂无任务。")
         return
     for task in tasks:
         status = "已完成" if task["completed"] else "未完成"
-        print(f"[{status}] {task['id']}: {task['title']}")
+        due = task["due"] if task["due"] is not None else "无"
+        print(f"[{status}] {task['id']}: {task['title']} (priority: {task['priority']}, due: {due})")
 
 
-def calculate_stats(tasks: list[dict[str, Any]]) -> dict[str, int | float]:
+def is_overdue(task: dict[str, Any], today: date | None = None) -> bool:
+    reference_date = today or date.today()
+    due = task.get("due")
+    return not task["completed"] and due is not None and date.fromisoformat(due) < reference_date
+
+
+def calculate_stats(tasks: list[dict[str, Any]], today: date | None = None) -> dict[str, int | float]:
     total = len(tasks)
     completed = sum(1 for task in tasks if task["completed"])
     incomplete = total - completed
@@ -136,20 +177,22 @@ def calculate_stats(tasks: list[dict[str, Any]]) -> dict[str, int | float]:
         "completed": completed,
         "incomplete": incomplete,
         "completion_rate": completion_rate,
+        "overdue": sum(1 for task in tasks if is_overdue(task, today)),
     }
 
 
-def show_stats(path: Path) -> None:
-    stats = calculate_stats(load_tasks(path))
+def show_stats(path: Path, today: date | None = None) -> None:
+    stats = calculate_stats(load_tasks(path), today)
     rate = "0%" if stats["total"] == 0 else f"{stats['completion_rate']:.2f}%"
     print(f"总数：{stats['total']}")
     print(f"已完成：{stats['completed']}")
     print(f"未完成：{stats['incomplete']}")
+    print(f"逾期未完成：{stats['overdue']}")
     print(f"完成率：{rate}")
 
 
-def build_report(tasks: list[dict[str, Any]], generated_at: datetime) -> str:
-    stats = calculate_stats(tasks)
+def build_report(tasks: list[dict[str, Any]], generated_at: datetime, today: date | None = None) -> str:
+    stats = calculate_stats(tasks, today)
     rate = "0%" if stats["total"] == 0 else f"{stats['completion_rate']:.2f}%"
     lines = [
         "# TaskFlow 任务报告",
@@ -161,24 +204,31 @@ def build_report(tasks: list[dict[str, Any]], generated_at: datetime) -> str:
         f"- 总数：{stats['total']}",
         f"- 已完成：{stats['completed']}",
         f"- 未完成：{stats['incomplete']}",
+        f"- 逾期未完成：{stats['overdue']}",
         f"- 完成率：{rate}",
         "",
         "## 未完成任务",
         "",
     ]
     open_tasks = [task for task in tasks if not task["completed"]]
-    lines.extend([f"- {task['id']}: {task['title']}" for task in open_tasks] or ["- 无"])
+    lines.extend([format_report_task(task, today) for task in open_tasks] or ["- 无"])
     lines.extend(["", "## 已完成任务", ""])
     done_tasks = [task for task in tasks if task["completed"]]
-    lines.extend([f"- {task['id']}: {task['title']}" for task in done_tasks] or ["- 无"])
+    lines.extend([format_report_task(task, today) for task in done_tasks] or ["- 无"])
     return "\n".join(lines) + "\n"
 
 
-def write_report(data_path: Path, output_path: Path) -> None:
+def format_report_task(task: dict[str, Any], today: date | None = None) -> str:
+    due = task["due"] if task["due"] is not None else "无"
+    overdue_marker = " [OVERDUE]" if is_overdue(task, today) else ""
+    return f"- {task['id']}: {task['title']} (priority: {task['priority']}, due: {due}){overdue_marker}"
+
+
+def write_report(data_path: Path, output_path: Path, today: date | None = None) -> None:
     if data_path.resolve() == output_path.resolve():
         raise TaskDataError("报告输出路径不能与任务数据文件相同")
     tasks = load_tasks(data_path)
-    report = build_report(tasks, datetime.now(timezone.utc))
+    report = build_report(tasks, datetime.now(timezone.utc), today)
     if not output_path.parent.exists():
         raise TaskDataError(f"报告目录不存在：{output_path.parent}")
     try:
@@ -205,6 +255,8 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     add_parser = subparsers.add_parser("add", help="添加任务")
     add_parser.add_argument("title", help="任务标题")
+    add_parser.add_argument("--priority", choices=("low", "normal", "high"), default="normal", help="任务优先级，默认 normal")
+    add_parser.add_argument("--due", type=parse_due_date, help="截止日期（YYYY-MM-DD）")
     list_parser = subparsers.add_parser("list", help="列出任务")
     list_parser.add_argument(
         "--status", choices=("all", "open", "done"), default="all",
@@ -224,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.command == "add":
-            task_id = add_task(args.data, args.title)
+            task_id = add_task(args.data, args.title, args.priority, args.due)
             print(f"已添加任务 {task_id}: {args.title}")
         elif args.command == "list":
             list_tasks(args.data, args.status)
