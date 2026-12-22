@@ -26,15 +26,15 @@ python taskflow.py [--data <数据文件>] <子命令> [参数]
 在项目根目录运行：
 
 ```sh
-python3 taskflow.py add "Prepare weekly plan"
-python3 taskflow.py add "Submit report" --priority high --due 2026-12-31
-python3 taskflow.py list
-python3 taskflow.py list --status open
-python3 taskflow.py list --status done
-python3 taskflow.py stats
-python3 taskflow.py report --output ./task-report.md
-python3 taskflow.py done 1
-python3 taskflow.py import-csv samples/tasks.csv
+python3 taskflow.py --data ./scratch/tasks.json add "Prepare weekly plan"
+python3 taskflow.py --data ./scratch/tasks.json add "Submit report" --priority high --due 2026-12-31
+python3 taskflow.py --data ./scratch/tasks.json list
+python3 taskflow.py --data ./scratch/tasks.json list --status open
+python3 taskflow.py --data ./scratch/tasks.json list --status done
+python3 taskflow.py --data ./scratch/tasks.json stats
+python3 taskflow.py --data ./scratch/tasks.json report --output ./scratch/task-report.md
+python3 taskflow.py --data ./scratch/tasks.json done 1
+python3 taskflow.py --data ./scratch/tasks.json import-csv samples/tasks.csv
 ```
 
 标题带空格时用引号括起，例如 `"Prepare weekly plan"`。指定数据文件：
@@ -48,15 +48,15 @@ python3 taskflow.py --data ./scratch/tasks.json add "Review project notes"
 在项目根目录的 PowerShell 或命令提示符运行：
 
 ```powershell
-python taskflow.py add "Prepare weekly plan"
-python taskflow.py add "Submit report" --priority high --due 2026-12-31
-python taskflow.py list
-python taskflow.py list --status open
-python taskflow.py list --status done
-python taskflow.py stats
-python taskflow.py report --output .\task-report.md
-python taskflow.py done 1
-python taskflow.py import-csv samples\tasks.csv
+python taskflow.py --data .\scratch\tasks.json add "Prepare weekly plan"
+python taskflow.py --data .\scratch\tasks.json add "Submit report" --priority high --due 2026-12-31
+python taskflow.py --data .\scratch\tasks.json list
+python taskflow.py --data .\scratch\tasks.json list --status open
+python taskflow.py --data .\scratch\tasks.json list --status done
+python taskflow.py --data .\scratch\tasks.json stats
+python taskflow.py --data .\scratch\tasks.json report --output .\scratch\task-report.md
+python taskflow.py --data .\scratch\tasks.json done 1
+python taskflow.py --data .\scratch\tasks.json import-csv samples\tasks.csv
 ```
 
 标题带空格时用双引号括起。指定数据文件：
@@ -67,8 +67,14 @@ python taskflow.py --data .\scratch\tasks.json add "Review project notes"
 
 ## 运行测试
 
-测试使用独立临时目录，不读写默认的 `data/tasks.json`：
+测试使用独立临时目录，不读写默认的 `data/tasks.json`。Windows PowerShell 使用 `py`；macOS、Linux 和 WSL2 示例使用 `python3`：
 
-```text
-python -m unittest discover -s tests
+```powershell
+py -m unittest discover -s tests -v
 ```
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+TaskFlow 3.0 的最近一次完整测试记录是在 Windows 环境运行 `py -m unittest discover -s tests -v`，32 项通过。README 中其他系统的命令是使用示例，不代表已在这些系统上验证。

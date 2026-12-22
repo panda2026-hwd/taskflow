@@ -1,50 +1,41 @@
-# TaskFlow 3.0 发布前检查
+# TaskFlow 3.0 最终发布检查
 
-检查日期：2026-12-18
+检查日期：2026-12-21
+当前提交：`7b9cf68`（`add priority and due dates`）
+2.0 基线：`b81cfe3`（`feat: implement TaskFlow 2.0`）
 
-检查范围：当前工作区中的 TaskFlow 3.0 实现、完整测试、旧 JSON 兼容、README 命令示例和未跟踪文件。
+## 通过
 
-发布结论：**暂不建议发布**。完整测试和旧数据兼容检查通过；发现两个发布阻塞项：README 示例会使用默认数据文件，且报告在跨本地午夜时摘要和明细可能依据不同日期计算。本次仅更新本报告，未修改业务代码；未提交、打标签、推送或发布。
+- 完整测试通过：32 项全部通过，命令与退出码见验证证据。
+- 2.0 旧 JSON 升级演练通过：旧记录缺少 priority/due 时可由 list、stats、report 读取；三个纯读取命令后 JSON 原始字节不变。再执行 add 后旧记录保存为 `priority=normal`、`due=null`，新记录的 high priority 和 due 正确写入。
+- add/list/stats/report 冒烟命令全部退出码 0；报告文件存在并包含新任务 priority/due。全部使用临时数据路径和临时报告路径。
+- README、CHANGELOG、RELEASE_NOTES 对 priority/due、默认排序、旧 JSON 缺字段处理、纯读取不写回及逾期规则的描述相符。README 测试说明区分了 Windows 实测命令与其他系统示例，没有声称未验证的平台已通过。
+- `git diff --check` 通过。对本次变更文档、状态文件、计划文件、业务代码和测试文件执行密钥/个人路径模式搜索，没有匹配结果。
 
-## 阻塞 3.0
+## 阻塞
 
-### 1. README 示例默认读写默认任务数据
+- **工作区未清洁。** `git status --short --untracked-files=all` 显示 `README.md`、`STATUS.md`、`taskflow.py`、`tests/test_taskflow.py` 有未提交修改，`CHANGELOG.md`、`RELEASE_NOTES.md` 是未跟踪文件。发布内容尚未形成可追溯提交快照，因此当前不能判定为可发布状态。
+- **发布检查期间发现被忽略目录。** `git status --short --ignored` 显示 `__pycache__/`、`tests/__pycache__/` 和 `data/`。缓存目录确实存在但不在 Git 变更中；`data/` 内容未检查，因为项目要求不得读取可能含个人数据的默认任务文件。目录内容及其是否包含真实数据标为 **unknown**。这些路径没有在本次验证中打开或写入。
 
-- 证据：README 第 13 行说明省略 `--data` 时使用 `data/tasks.json`；第 27–39 行及第 49–61 行的平台示例中，add、done、import-csv、list、stats、report 均未指定隔离数据文件。add/done/import-csv 会写默认任务文件；report 输出路径还落在项目目录。
-- 最小复现（未执行；该命令会修改默认数据）：`python taskflow.py add "README smoke task"`。
-- 发布风险：用户按 README 直接试跑示例会操作默认任务数据，不能保证演示数据与个人任务数据隔离。
-- 最小修复方向：为整组平台示例统一指定临时/示例 `--data` 文件，并使用适配的 report 输出路径；不要扩展为 CLI 行为重构。
+## 提醒
 
-### 2. 默认参考日期在报告生成过程中可能跨日
-
-- 证据：`taskflow.py:is_overdue` 在 `today` 未传入时每次调用 `date.today()`；`build_report` 先经 `calculate_stats` 计算摘要，再逐项调用 `format_report_task` 生成标记。由此同一报告可以在两个本地日期下计算。
-- 最小复现：调用 `build_report`，令任务为未完成且 `due="2026-06-14"`；模拟第一次 `date.today()` 返回 `2026-06-14`、第二次返回 `2026-06-15`。观察结果为摘要逾期数 `0`、明细 `[OVERDUE]` 标记数 `1`。本检查已在内存中模拟验证，未读写任务文件。
-- 发布风险：极低频的跨午夜竞态会违反报告摘要和明细数量一致的契约。
-- 最小修复方向：每次 stats/report 操作开始时取一次参考日期，并把同一日期传给摘要和所有明细判断；保留现有逾期规则。
-
-## 已验证无问题
-
-- 新任务默认 priority 为 `normal`，旧记录缺少 priority 时在内存按 `normal` 处理；新旧 due 格式均为 ISO `YYYY-MM-DD` 或空值。
-- list 的排序实现和 README 所述规则一致：未完成优先、high/normal/low、先有截止日期再按日期升序、最后任务 ID 升序。
-- stats 及 report 摘要、任务标记都调用同一 `is_overdue` 判定；固定参考日测试覆盖昨日、截止当天、已完成任务，并断言摘要计数与标记数相同。
-- `load_tasks` 对旧记录缺失字段只补内存字典；list/stats 纯读取字节不变专项测试通过。
-- CLI add 非法 priority 与非法 due 的测试均验证非零退出和输入未创建数据文件；直接 CLI 参数解析退出码均为 2。旧 JSON 非法字段通过 `TaskDataError` 返回退出码 1，错误文本区分 priority/due 字段。
-- README 包含新 add 参数、list 排序、stats 逾期规则及 report 标记说明。README 示例默认数据文件风险详见阻塞项 1。
+- 本次完整测试和 CLI 演练仅在 Windows 环境实际执行。README 中 macOS、Linux、WSL2 命令未在相应系统实测，跨平台结果为 **unknown**。
+- 本次完整测试命令：`py -m unittest discover -s tests -v`。结果 32 项通过，`OK`，退出码 0。
+- 2.0 旧数据和 CLI 冒烟均在临时目录完成；临时目录由 Python `TemporaryDirectory` 清理。没有用默认 `data/tasks.json` 做测试。
+- 2.0 升级演练只覆盖了缺少 priority/due 的代表性旧记录，以及写命令补齐默认字段的路径；不能据此声称覆盖所有历史数据形状。
+- 扫描只针对仓库内列出的文本源文件和文档，不读取被忽略的 `data/` 文件内容。密钥或真实数据是否存在于该目录为 **unknown**。
 
 ## 验证证据
 
-| 命令/检查 | 结果 | 退出码 |
+| 命令/检查 | 实际结果 | 退出码 |
 | --- | --- | ---: |
-| `py -m unittest discover -s tests -v` | 30 项通过，`OK` | 0 |
-| `py -m unittest tests.test_taskflow.TaskFlowTests.test_legacy_task_defaults_are_added_in_memory_without_changing_file tests.test_taskflow.TaskFlowTests.test_read_only_cli_commands_preserve_legacy_json_bytes -v` | 2 项通过；旧记录默认值正确，list/stats 前后原始字节相同 | 0 |
-| 临时 `--data` 路径下 add 非法 priority、非法日期 | 两项测试均检查非零退出且未创建数据文件；直接 argparse 错误退出码为 2 | 2 |
-| `git status --short --untracked-files=all` | 仅列出既有已跟踪修改，无未跟踪文件 | 0 |
+| `py -m unittest discover -s tests -v` | 32 项通过，`OK`；Windows 环境 | 0 |
+| Python 临时目录演练：先写入缺少 priority/due 的旧 JSON，再运行 `taskflow.py --data <临时文件> list`、`stats`、`report --output <临时报告>` | 三条命令均无 stderr；旧 JSON 字节保持不变 | 各 0 |
+| 同一演练运行 `taskflow.py --data <临时文件> add "priority smoke" --priority high --due 2026-12-31`、`list`、`stats`、`report --output <临时报告>` | 四条命令均无 stderr；旧记录写后为 normal/null，新记录为 high/2026-12-31；报告含 priority 和 due | 各 0 |
+| `rg -n 'priority|due|排序|逾期|report|测试|Windows|Linux|macOS|WSL' README.md CHANGELOG.md RELEASE_NOTES.md` | 输出中的命令、排序、日期与兼容说明相符；平台声明注明未验证 | 0 |
+| `rg` 密钥与绝对路径模式搜索（README、CHANGELOG、RELEASE_NOTES、STATUS、PLAN、taskflow.py、tests/test_taskflow.py） | 无匹配。搜索模式覆盖常见 key/secret/password/token、私钥标记及 Windows 用户目录、`/home/`、`/Users/` 路径 | 无匹配（rg 返回 1） |
+| `git diff --check` | 无空白错误；Git 提示 `STATUS.md`、测试文件 LF 将来可能转换为 CRLF | 0 |
+| `git status --short --untracked-files=all` | 工作区不干净：4 个已跟踪文件修改，2 个发布文档未跟踪 | 0 |
+| `git status --short --ignored` | 显示被忽略的 `__pycache__/`、`tests/__pycache__/`、`data/`；未读取目录内容 | 0 |
 
-所有自动测试通过 `tests/test_taskflow.py` 的临时目录和 `--data` 路径运行；未访问默认 `data/tasks.json`。日期固定边界由单元测试注入 `2026-06-15`；跨午夜最小复现只在内存中运行。
-
-## 工作区与边界
-
-- 检查开始时已有修改：`PLAN.md`、`README.md`、`STATUS.md`、`taskflow.py`、`tests/test_taskflow.py`。这些是当前工作区既有变更，本检查未编辑它们。
-- `git ls-files --others --exclude-standard` 无输出，当前没有未跟踪文件。
-- `tests/tasks.json` 和 `report/report.md` 是 Git 已跟踪文件；它们未显示为本次检查前的修改项，也未被检查命令读取或写入。
-- 本次只生成/更新 `RELEASE_CHECK.md`。未提交、打标签、推送或发布。
+本次唯一写入为更新 `RELEASE_CHECK.md`。没有修改业务代码，没有提交、打标签、推送或发布。

@@ -192,7 +192,8 @@ def show_stats(path: Path, today: date | None = None) -> None:
 
 
 def build_report(tasks: list[dict[str, Any]], generated_at: datetime, today: date | None = None) -> str:
-    stats = calculate_stats(tasks, today)
+    reference_date = today or date.today()
+    stats = calculate_stats(tasks, reference_date)
     rate = "0%" if stats["total"] == 0 else f"{stats['completion_rate']:.2f}%"
     lines = [
         "# TaskFlow 任务报告",
@@ -211,10 +212,10 @@ def build_report(tasks: list[dict[str, Any]], generated_at: datetime, today: dat
         "",
     ]
     open_tasks = [task for task in tasks if not task["completed"]]
-    lines.extend([format_report_task(task, today) for task in open_tasks] or ["- 无"])
+    lines.extend([format_report_task(task, reference_date) for task in open_tasks] or ["- 无"])
     lines.extend(["", "## 已完成任务", ""])
     done_tasks = [task for task in tasks if task["completed"]]
-    lines.extend([format_report_task(task, today) for task in done_tasks] or ["- 无"])
+    lines.extend([format_report_task(task, reference_date) for task in done_tasks] or ["- 无"])
     return "\n".join(lines) + "\n"
 
 

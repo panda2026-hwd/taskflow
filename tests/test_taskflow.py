@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from taskflow import TaskDataError, add_task, build_report, calculate_stats, load_tasks, show_stats
 
@@ -39,6 +40,25 @@ class TaskFlowTests(unittest.TestCase):
             env=env,
             check=False,
         )
+
+    def test_readme_command_examples_use_isolated_data_and_report_paths(self):
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        commands = [
+            line.strip()
+            for line in readme.splitlines()
+            if "taskflow.py" in line and any(
+                f" {command} " in f" {line} "
+                for command in ("add", "done", "import-csv", "report")
+            )
+        ]
+
+        self.assertTrue(commands)
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIn("--data", command)
+                if " report --output " in f" {command} ":
+                    output_path = command.split("--output ", 1)[1].replace("\\", "/")
+                    self.assertIn("scratch/task-report.md", output_path)
 
     def test_calculate_stats_for_mixed_tasks(self):
         stats = calculate_stats([
@@ -82,6 +102,24 @@ class TaskFlowTests(unittest.TestCase):
         self.assertIn("3: yesterday done (priority: low, due: 2026-06-14)", report)
         self.assertNotIn("yesterday done (priority: low, due: 2026-06-14) [OVERDUE]", report)
         self.assertIn("4: no due (priority: normal, due: 无)", report)
+
+    def test_report_uses_one_reference_date_when_midnight_passes(self):
+        dates = iter((date(2026, 6, 14), date(2026, 6, 15)))
+
+        class ChangingDate(date):
+            @classmethod
+            def today(cls):
+                return next(dates)
+
+        tasks = [{
+            "id": 1, "title": "due today", "completed": False,
+            "priority": "normal", "due": "2026-06-14",
+        }]
+
+        with patch("taskflow.date", ChangingDate):
+            report = build_report(tasks, datetime(2026, 6, 14, tzinfo=timezone.utc))
+
+        self.assertEqual(report.count("[OVERDUE]"), 0)
 
     def test_stats_command_reports_overdue_count(self):
         self.data_file.parent.mkdir(parents=True)
